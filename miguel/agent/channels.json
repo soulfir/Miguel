@@ -1,0 +1,4 @@
+{
+  "channels": {},
+  "_comment": "Add channel configurations here. Keys: telegram, discord, slack, webhook. Each needs its respective token/config. Example: {\"telegram\": {\"bot_token\": \"$TELEGRAM_BOT_TOKEN\"}}"
+}

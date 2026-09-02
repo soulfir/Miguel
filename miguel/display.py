@@ -12,6 +12,10 @@ except ImportError:
 
 console = Console()
 
+# Running token counters for cost display
+_last_input_tokens = 0
+_last_output_tokens = 0
+
 
 def render_stream(stream) -> None:
     """Render an Agno streaming response to the terminal with Rich formatting."""
@@ -58,6 +62,15 @@ def render_stream(stream) -> None:
                     )
 
         elif event.event == RunEvent.run_completed:
+            # Show token usage if available
+            metrics = getattr(event, "metrics", None)
+            if metrics:
+                input_tokens = getattr(metrics, "input_tokens", 0) or 0
+                output_tokens = getattr(metrics, "output_tokens", 0) or 0
+                if input_tokens or output_tokens:
+                    console.print(
+                        f"\n[dim]tokens: {input_tokens:,} in / {output_tokens:,} out[/dim]",
+                    )
             console.print()  # Final newline
 
 
@@ -85,7 +98,7 @@ def print_banner() -> None:
         style="bold cyan",
     )
     console.print(banner)
-    console.print("  Self-improving AI agent. Type [bold]/help[/bold] for commands.\n")
+    console.print("  Self-improving AI agent v0.3.0. Type [bold]/help[/bold] for commands.\n")
 
 
 def print_batch_header(batch_num: int, total: int) -> None:

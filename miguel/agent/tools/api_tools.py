@@ -131,6 +131,12 @@ def http_request(
     # Validate timeout
     timeout = min(max(1, timeout), 120)
 
+    # SSRF protection
+    from miguel.agent.security.ssrf import validate_url
+    is_safe, ssrf_error = validate_url(url)
+    if not is_safe:
+        return f"Error: URL blocked by SSRF protection — {ssrf_error}"
+
     # Parse headers
     req_headers = {}
     if headers:

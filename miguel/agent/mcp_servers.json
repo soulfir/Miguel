@@ -1,0 +1,4 @@
+{
+  "servers": [],
+  "_comment": "Add MCP server connections here. Each entry: {name, url, transport: 'sse'|'stdio'|'streamable-http', command (for stdio), env (optional)}. Example: {\"name\": \"my-server\", \"url\": \"http://localhost:3000/mcp\", \"transport\": \"sse\"}"
+}

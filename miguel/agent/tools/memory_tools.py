@@ -92,6 +92,12 @@ def remember(key: str, value: str, category: str = "fact") -> str:
                 (value, now, existing["id"]),
             )
             conn.commit()
+            # Update embedding
+            try:
+                from miguel.agent.tools.memory_search import embed_and_store
+                embed_and_store(existing["id"], f"{key} {value}")
+            except Exception:
+                pass
             return f"Updated memory #{existing['id']} — {category}/{key}: {value}"
         else:
             cursor = conn.execute(
@@ -99,6 +105,12 @@ def remember(key: str, value: str, category: str = "fact") -> str:
                 (key, value, category, now, now),
             )
             conn.commit()
+            # Generate embedding for new memory
+            try:
+                from miguel.agent.tools.memory_search import embed_and_store
+                embed_and_store(cursor.lastrowid, f"{key} {value}")
+            except Exception:
+                pass
             return f"Stored memory #{cursor.lastrowid} — {category}/{key}: {value}"
     finally:
         conn.close()

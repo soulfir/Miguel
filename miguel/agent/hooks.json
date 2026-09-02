@@ -1,0 +1,10 @@
+{
+  "pre_hooks": {
+    "_comment": "Hooks that run before tool execution. Format: {tool_pattern: action}",
+    "patterns": {}
+  },
+  "post_hooks": {
+    "_comment": "Hooks that run after tool execution.",
+    "patterns": {}
+  }
+}

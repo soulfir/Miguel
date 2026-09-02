@@ -2,6 +2,7 @@
 
 import re
 import subprocess
+import time
 from pathlib import Path
 
 from miguel.client import reload_agent, stream_from_container
@@ -136,15 +137,109 @@ def _get_next_capability(capabilities_json: str) -> tuple[str, str, str]:
         return "", "", "ERROR"
 
 
-def _build_meta_prompt(batch_num: int) -> str:
+def _summarize_agent_structure() -> str:
+    """Build a compact structural summary of agent files instead of embedding full source."""
+    import ast as _ast
+
+    summary_parts = []
+    for filename in ["core.py", "prompts.py", "team.py", "config.py"]:
+        filepath = AGENT_DIR / filename
+        if not filepath.exists():
+            continue
+        source = filepath.read_text()
+        line_count = len(source.splitlines())
+        try:
+            tree = _ast.parse(source)
+            functions = [n.name for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef)]
+            classes = [n.name for n in _ast.walk(tree) if isinstance(n, _ast.ClassDef)]
+        except SyntaxError:
+            functions, classes = [], []
+        parts = [f"- **{filename}** ({line_count} lines)"]
+        if classes:
+            parts.append(f"  Classes: {', '.join(classes)}")
+        if functions:
+            parts.append(f"  Functions: {', '.join(functions)}")
+        summary_parts.append("\n".join(parts))
+
+    # Count tools in COORDINATOR_TOOLS
+    core_source = _read_file_safe(AGENT_DIR / "core.py")
+    tool_count = core_source.count(",") if "COORDINATOR_TOOLS" in core_source else "?"
+
+    # List tool files
+    tools_dir = AGENT_DIR / "tools"
+    tool_files = sorted(f.name for f in tools_dir.glob("*.py") if f.name != "__init__.py") if tools_dir.exists() else []
+
+    summary_parts.append(f"- **tools/** ({len(tool_files)} files): {', '.join(tool_files)}")
+
+    # List skills
+    skills_dir = AGENT_DIR / "skills"
+    if skills_dir.exists():
+        skill_files = sorted(f.name for f in skills_dir.glob("*.md"))
+        if skill_files:
+            summary_parts.append(f"- **skills/** ({len(skill_files)} files): {', '.join(skill_files)}")
+
+    # List plugins
+    plugins_dir = AGENT_DIR / "plugins"
+    if plugins_dir.exists():
+        plugin_files = sorted(f.name for f in plugins_dir.glob("*.py") if f.name not in ("__init__.py", "base.py"))
+        if plugin_files:
+            summary_parts.append(f"- **plugins/** ({len(plugin_files)} files): {', '.join(plugin_files)}")
+
+    return "\n".join(summary_parts)
+
+
+def _summarize_capabilities(capabilities_json: str) -> str:
+    """Return a compact capabilities summary instead of the full JSON."""
+    import json as _json
+    try:
+        data = _json.loads(capabilities_json)
+        caps = data["capabilities"]
+        checked = sum(1 for c in caps if c["status"] == "checked")
+        total = len(caps)
+        unchecked = [c for c in caps if c["status"] == "unchecked"]
+        unchecked.sort(key=lambda c: c["priority"])
+        unchecked_list = ", ".join(f"{c['id']} ({c['title']})" for c in unchecked[:5])
+        summary = f"{checked}/{total} capabilities checked."
+        if unchecked_list:
+            summary += f"\nUnchecked: {unchecked_list}"
+        return summary
+    except Exception:
+        return "(could not parse capabilities.json)"
+
+
+def _load_cross_batch_memory() -> str:
+    """Load cross-batch memory from the memory database for continuity."""
+    try:
+        import sqlite3
+        memory_db = AGENT_DIR / "memory.db"
+        if not memory_db.exists():
+            return ""
+        conn = sqlite3.connect(str(memory_db))
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT key, value FROM memories WHERE category = 'context' "
+            "ORDER BY updated_at DESC LIMIT 5"
+        ).fetchall()
+        conn.close()
+
+        if not rows:
+            return ""
+
+        parts = ["CROSS-BATCH MEMORY (from previous batches):"]
+        for row in rows:
+            parts.append(f"- {row['key']}: {row['value'][:300]}")
+        return "\n".join(parts)
+    except Exception:
+        return ""
+
+
+def _build_meta_prompt(batch_num: int, total_batches: int = 1) -> str:
     capabilities = _read_file_safe(AGENT_DIR / "capabilities.json")
     improvements = _read_file_safe(AGENT_DIR / "improvements.md")
-    core_source = _read_file_safe(AGENT_DIR / "core.py")
-    prompts_source = _read_file_safe(AGENT_DIR / "prompts.py")
 
-    # Truncate improvements log to last 3000 chars to stay within context
-    if len(improvements) > 3000:
-        improvements = "...(truncated)...\n" + improvements[-3000:]
+    # Truncate improvements log to last 1500 chars to save context
+    if len(improvements) > 1500:
+        improvements = "...(truncated)...\n" + improvements[-1500:]
 
     # Pre-fetch next capability so the agent can't get confused about which one to do
     cap_id, cap_title, cap_json = _get_next_capability(capabilities)
@@ -161,39 +256,38 @@ Do NOT implement a different capability. When done, call check_capability('{cap_
         target_section = """ALL CAPABILITIES ARE CHECKED.
 Use add_capability to create 3 new capabilities, then pick one and implement it."""
 
-    return f"""You are running improvement batch #{batch_num}.
+    structure_summary = _summarize_agent_structure()
+    capabilities_summary = _summarize_capabilities(capabilities)
+    cross_batch = _load_cross_batch_memory()
+
+    return f"""You are running improvement batch #{batch_num} of {total_batches}.
 
 YOUR AGENT DIRECTORY (absolute path): {CONTAINER_AGENT_DIR}
 All file operations MUST use absolute paths under this directory.
 Use write_file for writing files. NEVER use save_to_file_and_run to write files.
 
-YOUR CURRENT SOURCE CODE (agent/core.py):
-```python
-{core_source}
-```
+AGENT STRUCTURE (use read_own_file to read full source before modifying):
+{structure_summary}
 
-YOUR CURRENT PROMPTS (agent/prompts.py):
-```python
-{prompts_source}
-```
-
-CAPABILITIES CHECKLIST:
-{capabilities}
+CAPABILITIES STATUS: {capabilities_summary}
 
 {target_section}
 
 {_COMMANDMENTS}
 
+{cross_batch}
+
 RECENT IMPROVEMENTS:
 {improvements}
 
 INSTRUCTIONS:
-1. Implement the target capability shown above by modifying your files in agent/ using write_file with ABSOLUTE paths
-2. Use check_capability to mark it as completed — use the EXACT ID shown above
-3. Use log_improvement to record what you did and which files you changed
-4. If ANY tool call fails: diagnose the root cause, fix it, do NOT retry the same thing
-5. Update agent/README.md to reflect your current state (capabilities, tools, features). The runner will copy it to the project root for GitHub.
-6. Before starting, note your current tool count in core.py and line count in prompts.py. After finishing, report the before/after delta.
+1. FIRST use read_own_file to read any file you plan to modify — do NOT modify files blindly
+2. Implement the target capability shown above by modifying your files in agent/ using write_file with ABSOLUTE paths
+3. Use check_capability to mark it as completed — use the EXACT ID shown above
+4. Use log_improvement to record what you did and which files you changed
+5. If ANY tool call fails: diagnose the root cause, fix it, do NOT retry the same thing
+6. Update agent/README.md to reflect your current state (capabilities, tools, features). The runner will copy it to the project root for GitHub.
+7. Use remember() to save key context for the next batch if this is a multi-batch operation.
 
 Make exactly ONE focused improvement this batch. Be precise and ensure valid Python syntax."""
 
@@ -255,6 +349,62 @@ def _merge_readme():
     print_success("Updated README.md from agent.")
 
 
+def _run_functional_tests() -> list[str]:
+    """Run agent-defined functional tests if they exist."""
+    tests_dir = AGENT_DIR / "tests"
+    if not tests_dir.exists():
+        return []
+
+    test_files = list(tests_dir.glob("test_*.py"))
+    if not test_files:
+        return []
+
+    errors = []
+    for test_file in test_files:
+        if test_file.name == "test_agent_health.py":
+            continue  # Already run by run_all_checks
+
+        result = subprocess.run(
+            ["python", "-m", "pytest", str(test_file), "-v", "--tb=short"],
+            cwd=PROJECT_DIR,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode != 0:
+            errors.append(f"Test {test_file.name} failed:\n{result.stdout[-500:]}")
+
+    return errors
+
+
+def _track_improvement_stats(batch_num: int, succeeded: bool, duration: float):
+    """Track improvement batch statistics for analytics."""
+    try:
+        import json
+        import sqlite3
+        from datetime import datetime, timezone
+
+        stats_db = AGENT_DIR / "improvement_stats.db"
+        conn = sqlite3.connect(str(stats_db))
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS batch_stats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                batch_num INTEGER,
+                succeeded INTEGER,
+                duration_seconds REAL,
+                created_at TEXT
+            )
+        """)
+        conn.execute(
+            "INSERT INTO batch_stats (batch_num, succeeded, duration_seconds, created_at) VALUES (?, ?, ?, ?)",
+            (batch_num, int(succeeded), duration, datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass  # Non-critical — don't let stats tracking break the loop
+
+
 def run_improvement_loop(n_batches: int) -> None:
     """Run n improvement batches."""
     _git_init_if_needed()
@@ -271,6 +421,7 @@ def run_improvement_loop(n_batches: int) -> None:
     failed = 0
 
     for batch_num in range(1, n_batches + 1):
+        batch_start = time.time()
         print_batch_header(batch_num, n_batches)
 
         # 1. Snapshot current state
@@ -283,10 +434,11 @@ def run_improvement_loop(n_batches: int) -> None:
             print_error(f"Failed to reload agent: {e}")
             _git_rollback()
             failed += 1
+            _track_improvement_stats(batch_num, False, time.time() - batch_start)
             continue
 
-        # 3. Build meta-prompt
-        meta_prompt = _build_meta_prompt(batch_num)
+        # 3. Build meta-prompt (now includes total batch count and cross-batch memory)
+        meta_prompt = _build_meta_prompt(batch_num, n_batches)
 
         # 4. Run agent with streaming
         try:
@@ -296,6 +448,7 @@ def run_improvement_loop(n_batches: int) -> None:
             print_error(f"Agent execution failed: {e}")
             _git_rollback()
             failed += 1
+            _track_improvement_stats(batch_num, False, time.time() - batch_start)
             continue
 
         # 5. Validate
@@ -303,6 +456,11 @@ def run_improvement_loop(n_batches: int) -> None:
         console.print("[dim]Running validation checks...[/dim]")
 
         errors = run_all_checks()
+
+        # 5b. Run functional tests if available
+        if not errors:
+            func_errors = _run_functional_tests()
+            errors.extend(func_errors)
 
         if not errors:
             # Check if the agent actually made changes
@@ -313,6 +471,7 @@ def run_improvement_loop(n_batches: int) -> None:
                 print_warning(f"Batch {batch_num} produced no changes. Skipping.")
                 _git_rollback()
                 failed += 1
+                _track_improvement_stats(batch_num, False, time.time() - batch_start)
                 continue
 
             # Unstage so _git_commit_batch can re-stage cleanly
@@ -333,8 +492,10 @@ def run_improvement_loop(n_batches: int) -> None:
 
             _git_commit_batch(batch_num, summary_line)
             _git_push()
-            print_success(f"Batch {batch_num} succeeded: {summary_line}")
+            duration = time.time() - batch_start
+            print_success(f"Batch {batch_num} succeeded: {summary_line} ({duration:.1f}s)")
             succeeded += 1
+            _track_improvement_stats(batch_num, True, duration)
         else:
             print_error(f"Batch {batch_num} failed validation:")
             for err in errors:
@@ -342,6 +503,7 @@ def run_improvement_loop(n_batches: int) -> None:
             _git_rollback()
             print_warning("Rolled back to previous state.")
             failed += 1
+            _track_improvement_stats(batch_num, False, time.time() - batch_start)
 
     console.print()
     console.rule("[bold]Summary[/bold]", style="cyan")

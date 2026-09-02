@@ -173,8 +173,20 @@ def _extract_content(html: str, url: str) -> dict:
 
     target = main_content if main_content else soup.body if soup.body else soup
 
-    # Extract text
-    text = target.get_text(separator="\n", strip=True)
+    # Convert to Markdown (preserves headings, links, lists, code blocks)
+    try:
+        import html2text
+        h = html2text.HTML2Text()
+        h.ignore_links = False
+        h.ignore_images = True
+        h.ignore_emphasis = False
+        h.body_width = 0  # Don't wrap lines
+        h.skip_internal_links = True
+        text = h.handle(str(target))
+    except ImportError:
+        # Fallback to plain text extraction
+        text = target.get_text(separator="\n", strip=True)
+
     # Collapse excessive whitespace
     text = _re.sub(r"\n{3,}", "\n\n", text)
     text = _re.sub(r"[ \t]{2,}", " ", text)
@@ -199,7 +211,7 @@ def _extract_content(html: str, url: str) -> dict:
 
 
 @safe_tool
-def web_read(url: str, max_chars: int = 15000) -> str:
+def web_read(url: str, max_chars: int = 5000) -> str:
     """Fetch a webpage and extract its readable text content.
 
     Use this to read articles, documentation, Stack Overflow answers, blog posts,
@@ -208,13 +220,19 @@ def web_read(url: str, max_chars: int = 15000) -> str:
 
     Args:
         url: The URL to fetch and extract content from.
-        max_chars: Maximum characters of content to return (default 15000, max 50000).
-            Use higher values for long articles/docs, lower for quick checks.
+        max_chars: Maximum characters of content to return (default 5000, max 50000).
+            Use higher values for long articles/docs (e.g. max_chars=15000).
 
     Returns:
         Extracted page content with title, word count, and main text.
     """
     max_chars = min(max(500, max_chars), 50000)
+
+    # SSRF protection
+    from miguel.agent.security.ssrf import validate_url
+    is_safe, ssrf_error = validate_url(url)
+    if not is_safe:
+        return f"Error: URL blocked by SSRF protection — {ssrf_error}"
 
     # Build request with browser-like headers
     headers = {

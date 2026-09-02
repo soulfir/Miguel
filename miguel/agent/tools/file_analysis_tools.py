@@ -50,12 +50,12 @@ def _resolve_file_path(file_path: str) -> Path:
 
 
 @safe_tool
-def analyze_csv(file_path: str, max_rows: int = 20, query: str = "") -> str:
+def analyze_csv(file_path: str, max_rows: int = 10, query: str = "") -> str:
     """Load and analyze a CSV or Excel file. Shows shape, columns, dtypes, stats, and sample rows.
     
     Args:
         file_path: Path to the CSV/Excel file (absolute or relative to agent/user_files dir).
-        max_rows: Maximum number of sample rows to display (default 20).
+        max_rows: Maximum number of sample rows to display (default 10). Use max_rows=50 for more.
         query: Optional pandas query string to filter data (e.g. "age > 30", "country == 'US'").
     """
     import pandas as pd
@@ -134,12 +134,12 @@ def analyze_csv(file_path: str, max_rows: int = 20, query: str = "") -> str:
 
 
 @safe_tool
-def analyze_pdf(file_path: str, max_pages: int = 50, page_range: str = "") -> str:
+def analyze_pdf(file_path: str, max_pages: int = 10, page_range: str = "") -> str:
     """Extract and analyze text from a PDF file.
     
     Args:
         file_path: Path to the PDF file (absolute or relative to agent/user_files dir).
-        max_pages: Maximum number of pages to extract (default 50).
+        max_pages: Maximum number of pages to extract (default 10). Use max_pages=50 for full documents.
         page_range: Optional page range like "1-5" or "1,3,5" (1-indexed).
     """
     import fitz  # PyMuPDF

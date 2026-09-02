@@ -4,6 +4,9 @@
 # Database
 *.db
 
+# Browser session cookies (one per site)
+miguel/agent/*_session.json
+
 # Python
 __pycache__/
 *.pyc
@@ -27,3 +30,6 @@ venv/
 # User files (contents are user-specific, not committed)
 user_files/*
 !user_files/.gitkeep
+
+# Runtime conversation transcripts (local, not source)
+miguel/agent/sessions/

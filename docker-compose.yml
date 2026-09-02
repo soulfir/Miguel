@@ -1,6 +1,7 @@
 services:
   miguel:
     build: .
+    shm_size: '2gb'
     volumes:
       # Full project read-only (needed for Python imports)
       - .:/app:ro
@@ -9,7 +10,27 @@ services:
       # User files — shared workspace for users to exchange files with Miguel
       - ./user_files:/app/user_files:rw
     env_file:
-      - .env
+      - path: .env
+        required: false
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - MIGUEL_MODEL_TIER=${MIGUEL_MODEL_TIER:-balanced}
+      - MIGUEL_PROVIDER=${MIGUEL_PROVIDER:-}
+      - MIGUEL_COORDINATOR_MODEL=${MIGUEL_COORDINATOR_MODEL:-}
+      - MIGUEL_SUBAGENT_MODEL=${MIGUEL_SUBAGENT_MODEL:-}
+      - MIGUEL_BATCH_MODEL=${MIGUEL_BATCH_MODEL:-}
+      - MIGUEL_REASONING_LEVEL=${MIGUEL_REASONING_LEVEL:-off}
+      - MIGUEL_SECRET_KEY=${MIGUEL_SECRET_KEY:-}
+      # Optional API keys for media generation
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
+      - FAL_KEY=${FAL_KEY:-}
+      # Optional channel tokens
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}
+      - SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8420:8420"
     restart: unless-stopped

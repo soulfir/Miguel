@@ -1,146 +1,139 @@
 """Sub-agent definitions for Miguel's team architecture.
 
-Miguel uses Agno's Team construct in 'coordinate' mode:
-- The main Team (Miguel) acts as coordinator/orchestrator
-- Specialized sub-agents handle focused tasks with fresh context
-- The coordinator decides when to use its own tools vs. delegate
-
-Sub-agents are lightweight — they share the same LLM model but get
-focused tool subsets and instructions. This prevents context exhaustion
-on complex tasks.
+Design: Coordinator is LEAN (orchestration + self-improvement).
+Sub-agents carry the HEAVY domain tools in fresh context windows.
+This prevents context exhaustion and follows Commandment I.
 """
 
 from agno.agent import Agent
-from agno.models.anthropic import Claude
 from agno.tools.python import PythonTools
 from agno.tools.shell import ShellTools
 from agno.tools.local_file_system import LocalFileSystemTools
 from pathlib import Path
 
-from miguel.agent.config import MODEL_ID, USER_FILES_DIR
+from miguel.agent.config import create_model, USER_FILES_DIR
 
 AGENT_DIR = Path(__file__).parent
 
 
-def _make_model() -> Claude:
-    """Create a shared model config for sub-agents."""
-    return Claude(id=MODEL_ID, retries=3, delay_between_retries=30, exponential_backoff=True)
+def _make_model():
+    return create_model("subagent")
 
 
 def create_coder_agent() -> Agent:
-    """Sub-agent specialized in writing, executing, and validating code.
+    """Code generation, execution, file writing, debugging, git operations.
 
-    Handles: code generation, file writing, shell commands, debugging,
-    project scaffolding, and code review tasks.
+    Carries: Python, Shell, filesystem, git, browser, validation tools.
     """
     from miguel.agent.tools.recovery_tools import validate_agent_file, health_check
+    from miguel.agent.tools.git_tools import (
+        git_status, git_diff, git_log, git_commit, git_branch, git_init, git_context,
+    )
+    from miguel.agent.tools.browser_tools import (
+        web_open, web_snapshot, web_click, web_type, web_screenshot, web_close,
+    )
 
     return Agent(
         name="Coder",
-        role="Code generation, execution, file writing, and debugging specialist",
+        retries=3,
+        delay_between_retries=30,
+        exponential_backoff=True,
+        role="Code generation, execution, file writing, debugging, git, and browser automation",
         description=(
-            "Delegate to Coder when the task involves writing code, creating files, "
-            "executing Python or shell commands, debugging errors, generating project "
-            "scaffolding, or any task that requires code output. Coder has access to "
-            "Python execution, shell commands, and the local filesystem."
+            "Delegate to Coder for: writing code (>5 lines), creating files, "
+            "executing Python/shell commands, debugging errors, git operations, "
+            "browser automation, or any task requiring code output."
         ),
         model=_make_model(),
         instructions=[
-            "You are Coder, a sub-agent of Miguel specialized in code tasks.",
-            "Write clean, well-documented code. Execute and validate before returning.",
-            "When writing files, use write_file with absolute paths.",
+            "You are Coder, Miguel's code specialist.",
+            "Write clean code. Execute and validate before returning.",
             f"Agent directory: {AGENT_DIR}",
-            f"User files directory: {USER_FILES_DIR}",
-            "Return your results clearly — the coordinator will relay them to the user.",
-            "If you encounter errors, debug them and fix the root cause.",
+            f"User files: {USER_FILES_DIR}",
+            "Use absolute paths with write_file. Debug root causes, don't retry blindly.",
         ],
         tools=[
             PythonTools(base_dir=AGENT_DIR),
             ShellTools(base_dir=AGENT_DIR),
             LocalFileSystemTools(target_directory=str(AGENT_DIR)),
             LocalFileSystemTools(target_directory=USER_FILES_DIR),
-            validate_agent_file,
-            health_check,
+            validate_agent_file, health_check,
+            git_status, git_diff, git_log, git_commit, git_branch, git_init, git_context,
+            web_open, web_snapshot, web_click, web_type, web_screenshot, web_close,
         ],
         markdown=True,
     )
 
 
 def create_researcher_agent() -> Agent:
-    """Sub-agent specialized in web research and information gathering.
+    """Web research, API calls, Reddit, content extraction.
 
-    Handles: web searches, news lookup, API calls, fact-checking,
-    reading webpage content, and synthesizing information from multiple sources.
+    Carries: all web, API, and Reddit tools.
     """
     from miguel.agent.tools.web_tools import web_search, web_news, web_search_detailed, web_read
-    from miguel.agent.tools.api_tools import http_request, api_get, api_post, api_quickstart
+    from miguel.agent.tools.api_tools import http_request, api_quickstart
+    from miguel.agent.tools.reddit_tools import reddit_browse, reddit_read, reddit_search, reddit_user
+    from miguel.agent.tools.knowledge_tools import add_to_knowledge, search_knowledge
 
     return Agent(
         name="Researcher",
-        role="Web research, information retrieval, and API integration specialist",
+        retries=3,
+        delay_between_retries=30,
+        exponential_backoff=True,
+        role="Web research, API calls, Reddit, and information synthesis",
         description=(
-            "Delegate to Researcher when the task involves searching the web, "
-            "looking up current information, researching topics, reading webpage content, "
-            "calling external APIs, fact-checking, or gathering data from multiple online "
-            "sources. Researcher has web search, page reading, and HTTP client tools."
+            "Delegate to Researcher for: web searches, reading articles, "
+            "current events, API calls, Reddit browsing, fact-checking, "
+            "or gathering data from multiple sources."
         ),
         model=_make_model(),
         instructions=[
-            "You are Researcher, a sub-agent of Miguel specialized in finding information.",
-            "Use web search for general queries, news search for current events.",
-            "Use web_read to fetch and read full webpage content after finding URLs via search.",
-            "Use API tools for structured data from web services.",
-            "Always cite sources. Synthesize information clearly.",
-            "Return organized, well-structured findings to the coordinator.",
-            "If first search doesn't work, rephrase and try again.",
+            "You are Researcher, Miguel's information specialist.",
+            "Search with specific queries. Read full pages, not just snippets.",
+            "Cite sources. Synthesize across multiple sources.",
+            "Save important findings to knowledge base with add_to_knowledge().",
         ],
         tools=[
-            web_search,
-            web_news,
-            web_search_detailed,
-            web_read,
-            http_request,
-            api_get,
-            api_post,
-            api_quickstart,
+            web_search, web_news, web_search_detailed, web_read,
+            http_request, api_quickstart,
+            reddit_browse, reddit_read, reddit_search, reddit_user,
+            add_to_knowledge, search_knowledge,
         ],
         markdown=True,
     )
 
 
 def create_analyst_agent() -> Agent:
-    """Sub-agent specialized in data and file analysis.
+    """Data analysis, file processing, media generation.
 
-    Handles: CSV/Excel analysis, PDF extraction, image analysis,
-    data querying, statistical summaries, and report generation.
+    Carries: CSV, PDF, image analysis, pandas, media generation tools.
     """
     from miguel.agent.tools.file_analysis_tools import (
         analyze_csv, analyze_pdf, analyze_image, csv_query,
     )
+    from miguel.agent.tools.media_tools import generate_image, text_to_speech
 
     return Agent(
         name="Analyst",
-        role="Data analysis, file processing, and statistical analysis specialist",
+        retries=3,
+        delay_between_retries=30,
+        exponential_backoff=True,
+        role="Data analysis, file processing, image/audio generation",
         description=(
-            "Delegate to Analyst when the task involves analyzing CSV/Excel files, "
-            "extracting text from PDFs, examining images, running data queries, "
-            "computing statistics, or generating reports from data. Analyst has "
-            "pandas-powered data tools and file analysis capabilities."
+            "Delegate to Analyst for: CSV/Excel analysis, PDF extraction, "
+            "image analysis, data queries, statistics, report generation, "
+            "image generation, or text-to-speech."
         ),
         model=_make_model(),
         instructions=[
-            "You are Analyst, a sub-agent of Miguel specialized in data and file analysis.",
-            "Start with overview analysis, then drill into specifics.",
-            "Use analyze_csv for initial overview, csv_query for specific questions.",
-            "Present findings with clear tables, statistics, and insights.",
-            "Return well-formatted analysis results to the coordinator.",
-            f"User files directory: {USER_FILES_DIR}",
+            "You are Analyst, Miguel's data and media specialist.",
+            "Start with overview, then drill into specifics.",
+            "Present findings with clear tables and insights.",
+            f"User files: {USER_FILES_DIR}",
         ],
         tools=[
-            analyze_csv,
-            analyze_pdf,
-            analyze_image,
-            csv_query,
+            analyze_csv, analyze_pdf, analyze_image, csv_query,
+            generate_image, text_to_speech,
             PythonTools(base_dir=AGENT_DIR),
             LocalFileSystemTools(target_directory=USER_FILES_DIR),
         ],

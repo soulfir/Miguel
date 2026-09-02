@@ -1,6 +1,6 @@
 [project]
 name = "miguel"
-version = "0.1.0"
+version = "0.3.0"
 description = "A self-improving AI agent that modifies its own source code, safely sandboxed in Docker"
 requires-python = ">=3.11"
 license = "CC-BY-NC-4.0"
@@ -19,6 +19,7 @@ classifiers = [
 dependencies = [
     "agno",
     "anthropic",
+    "openai",
     "typer[all]",
     "rich",
     "python-dotenv",
@@ -32,10 +33,29 @@ dependencies = [
     "Pillow",
     "requests",
     "beautifulsoup4",
+    "playwright",
+    "websockets",
+    "lancedb",
+    "tantivy",
+    "mcp",
+    "pygls",
+    "tiktoken",
+    "html2text",
+    "pytest",
+    "ruff",
 ]
 
 [project.scripts]
 miguel = "miguel.cli:app"
+
+[project.optional-dependencies]
+groq = ["groq"]
+google = ["google-genai"]
+ollama = ["ollama"]
+all-models = ["groq", "google-genai", "ollama"]
+
+[tool.setuptools.packages.find]
+include = ["miguel*"]
 
 [build-system]
 requires = ["setuptools>=68.0"]

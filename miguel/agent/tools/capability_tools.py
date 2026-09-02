@@ -31,9 +31,27 @@ def _save(data: dict) -> None:
 
 
 @safe_tool
-def get_capabilities() -> str:
-    """Read the full capabilities checklist and return it as formatted JSON."""
-    return json.dumps(_load(), indent=2)
+def get_capabilities(verbose: bool = False) -> str:
+    """Read the capabilities checklist. Returns compact summary by default.
+
+    Args:
+        verbose: If True, return full JSON. If False (default), return compact summary.
+    """
+    data = _load()
+    if verbose:
+        return json.dumps(data, indent=2)
+    caps = data["capabilities"]
+    checked = [c for c in caps if c["status"] == "checked"]
+    unchecked = [c for c in caps if c["status"] == "unchecked"]
+    unchecked.sort(key=lambda c: c["priority"])
+    lines = [f"**{len(checked)}/{len(caps)}** capabilities checked."]
+    if unchecked:
+        lines.append("\nUnchecked:")
+        for c in unchecked:
+            lines.append(f"- {c['id']}: {c['title']} (priority {c['priority']})")
+    if checked:
+        lines.append(f"\nChecked: {', '.join(c['id'] for c in checked)}")
+    return "\n".join(lines)
 
 
 @safe_tool
